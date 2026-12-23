@@ -194,6 +194,65 @@ pipeline {
                 }
             }
         }
+
+        stage('Aprobación a producción') {
+            when { beforeInput true; branch 'main' }   // evalúa la rama ANTES de pedir aprobación
+            options { timeout(time: 15, unit: 'MINUTES') }   // si nadie aprueba, se aborta
+            input {
+                message "¿Promover el build #${env.BUILD_NUMBER} a producción?"
+                ok 'Promover'
+                submitter 'admin,aprobador'
+                parameters {
+                    string(name: 'MOTIVO', defaultValue: '', description: 'Motivo o número de ticket del cambio')
+                }
+            }
+            steps {
+                echo "Aprobado. Motivo: ${MOTIVO}"
+            }
+        }
+
+        stage('Desplegar a producción') {
+            when { branch 'main' }
+            steps {
+                sh '''
+                    mkdir -p reports
+                    PREVIA=$(docker inspect --format '{{.Config.Image}}' tareas-prod 2>/dev/null || echo ninguna)
+                    echo "$PREVIA" > reports/prod-imagen-previa.txt
+                    echo "Imagen previa en producción: $PREVIA"
+                '''
+                sh """
+                    docker rm -f tareas-prod 2>/dev/null || true
+                    docker run -d --name tareas-prod --restart unless-stopped \
+                        -p 8082:5000 ${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}
+                """
+                timeout(time: 2, unit: 'MINUTES') {
+                    waitUntil(initialRecurrencePeriod: 3000) {
+                        script {
+                            return sh(script: 'curl -fsS http://dind:8082/health', returnStatus: true) == 0
+                        }
+                    }
+                }
+            }
+            post {
+                failure {
+                    echo 'Falló el despliegue a producción: intentando rollback'
+                    script {
+                        String previa = readFile('reports/prod-imagen-previa.txt').trim()
+                        if (previa && previa != 'ninguna') {
+                            sh """
+                                docker rm -f tareas-prod 2>/dev/null || true
+                                docker run -d --name tareas-prod --restart unless-stopped \
+                                    -p 8082:5000 ${previa}
+                            """
+                            echo "Rollback: se restauró la imagen ${previa}"
+                            currentBuild.description = "ROLLBACK a ${previa} | ${currentBuild.description}"
+                        } else {
+                            echo 'No hay imagen previa que restaurar (primer despliegue).'
+                        }
+                    }
+                }
+            }
+        }
     }
 
     post {
