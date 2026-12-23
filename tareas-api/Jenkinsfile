@@ -14,6 +14,12 @@ pipeline {
             description: 'Porcentaje mínimo de cobertura de líneas')
     }
 
+    environment {
+        DOCKER_HOST = 'tcp://dind:2375'   // motor Docker aislado
+        REGISTRY    = 'registry:5000'     // nombre del registro dentro de la red ci-net
+        IMAGE_NAME  = 'tareas-api'
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -23,6 +29,17 @@ pipeline {
                     env.GIT_COMMIT = scmVars.GIT_COMMIT
                 }
                 sh 'git log -1 --oneline'
+            }
+        }
+
+        stage('Versionado') {
+            steps {
+                script {
+                    env.GIT_SHORT = env.GIT_COMMIT.take(7)
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${env.GIT_SHORT}"
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} · ${env.GIT_SHORT}"
+                    currentBuild.description = "Imagen: ${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+                }
             }
         }
 
@@ -103,6 +120,30 @@ pipeline {
                         }
                     }
                 }
+            }
+        }
+
+        stage('Construir imagen') {
+            steps {
+                sh '''
+                    docker build --pull \\
+                        --build-arg APP_VERSION=${IMAGE_TAG} \\
+                        --label org.opencontainers.image.revision=${GIT_COMMIT} \\
+                        -t ${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG} .
+                    docker image inspect ${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG} --format 'Tamaño: {{.Size}} bytes'
+                '''
+            }
+        }
+
+        stage('Publicar imagen') {
+            steps {
+                sh '''
+                    docker push ${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}
+                    docker tag ${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG} ${REGISTRY}/${IMAGE_NAME}:latest
+                    docker push ${REGISTRY}/${IMAGE_NAME}:latest
+                '''
+                writeFile file: 'reports/imagen.txt', text: "${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}\n"
+                archiveArtifacts artifacts: 'reports/imagen.txt', fingerprint: true
             }
         }
     }
