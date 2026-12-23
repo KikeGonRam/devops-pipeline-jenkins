@@ -1,0 +1,53 @@
+name: CI
+
+# Reproduce en GitHub las etapas de calidad del Jenkinsfile de tareas-api:
+# lint, seguridad, pruebas con cobertura y construccion de la imagen.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tareas-api:
+    name: Lint, seguridad, pruebas e imagen
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tareas-api
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tareas-api/requirements-dev.txt
+
+      - name: Instalar dependencias
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (flake8)
+        run: flake8 app tests
+
+      - name: Seguridad (bandit)
+        run: bandit -r app -ll
+
+      - name: Pruebas con cobertura
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=80
+
+      - name: Construir la imagen
+        run: docker build -t tareas-api:ci --build-arg APP_VERSION=${{ github.sha }} .
+
+      - name: Prueba de humo del contenedor
+        run: |
+          docker run -d --name tareas -p 5000:5000 tareas-api:ci
+          for i in $(seq 1 20); do
+            curl -fsS http://localhost:5000/health && exit 0
+            sleep 1
+          done
+          docker logs tareas
+          exit 1
