@@ -9,6 +9,11 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    parameters {
+        string(name: 'COBERTURA_MINIMA', defaultValue: '80',
+            description: 'Porcentaje mínimo de cobertura de líneas')
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -41,21 +46,68 @@ pipeline {
             }
         }
 
-        stage('Pruebas unitarias') {
-            steps {
-                sh '''
-                    . .venv/bin/activate
-                    mkdir -p reports
-                    pytest --junitxml=reports/junit.xml
-                '''
+        stage('Calidad') {
+            failFast true
+            parallel {
+                stage('Lint (flake8)') {
+                    steps {
+                        sh '''
+                            . .venv/bin/activate
+                            mkdir -p reports
+                            flake8 app tests --tee --output-file=reports/flake8.txt
+                        '''
+                    }
+                    post {
+                        always {
+                            recordIssues(tools: [flake8(pattern: 'reports/flake8.txt')])
+                        }
+                    }
+                }
+
+                stage('Seguridad (bandit)') {
+                    steps {
+                        sh '''
+                            . .venv/bin/activate
+                            mkdir -p reports
+                            bandit -r app -ll -f txt -o reports/bandit.txt
+                        '''
+                    }
+                    post {
+                        always {
+                            archiveArtifacts artifacts: 'reports/bandit.txt', allowEmptyArchive: true
+                        }
+                    }
+                }
+
+                stage('Pruebas y cobertura') {
+                    steps {
+                        sh """
+                            . .venv/bin/activate
+                            mkdir -p reports
+                            pytest --junitxml=reports/junit.xml \\
+                                    --cov=app \\
+                                    --cov-report=xml:reports/coverage.xml \\
+                                    --cov-report=html:reports/htmlcov \\
+                                    --cov-fail-under=${params.COBERTURA_MINIMA}
+                        """
+                    }
+                    post {
+                        always {
+                            junit allowEmptyResults: true, testResults: 'reports/junit.xml'
+                            recordCoverage(tools: [[parser: 'COBERTURA', pattern: 'reports/coverage.xml']])
+                            publishHTML(target: [
+                                reportDir: 'reports/htmlcov', reportFiles: 'index.html',
+                                reportName: 'Cobertura HTML', keepAll: true,
+                                allowMissing: true, alwaysLinkToLastBuild: true
+                            ])
+                        }
+                    }
+                }
             }
         }
     }
 
     post {
-        always {
-            junit allowEmptyResults: true, testResults: 'reports/junit.xml'
-        }
         cleanup {
             cleanWs()
         }
