@@ -1,6 +1,6 @@
 # Pipeline de CI/CD con Jenkins
 
-![Jenkins](https://img.shields.io/badge/Jenkins-D24939?logo=jenkins&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Gitea](https://img.shields.io/badge/Gitea-609926?logo=gitea&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![Flask](https://img.shields.io/badge/Flask-000000?logo=flask&logoColor=white) ![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white)
+[![CI](https://github.com/KikeGonRam/devops-pipeline-jenkins/actions/workflows/ci.yml/badge.svg)](https://github.com/KikeGonRam/devops-pipeline-jenkins/actions/workflows/ci.yml) ![Jenkins](https://img.shields.io/badge/Jenkins-D24939?logo=jenkins&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Gitea](https://img.shields.io/badge/Gitea-609926?logo=gitea&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![Flask](https://img.shields.io/badge/Flask-000000?logo=flask&logoColor=white) ![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white)
 
 Laboratorio DevOps en contenedores: cada `git push` prueba, analiza, empaqueta, publica y despliega una API REST. A producción solo se llega con aprobación humana, y si el despliegue falla se restaura la versión anterior.
 
@@ -70,6 +70,10 @@ docs/                 Documentación por fase, diagramas e iconos
 evidencias/           Capturas de pantalla
 reporte/              Reporte de la práctica
 ```
+
+## Integración continua en GitHub
+
+El pipeline principal vive en Jenkins (ver arriba) y necesita el laboratorio local. Para que cualquiera pueda comprobar la API sin levantarlo, [`ci.yml`](.github/workflows/ci.yml) repite en GitHub Actions las etapas de calidad del `Jenkinsfile` de `tareas-api`: flake8, bandit, pytest con cobertura, construcción de la imagen y una prueba de humo sobre `/health`. Dependabot vigila las dependencias de Python, la imagen base y las Actions.
 
 ## Alcance
 
