@@ -1,3 +1,5 @@
+@Library('ci-lib') _
+
 pipeline {
     agent { label 'python' }   // se ejecuta en el agente, nunca en el controlador
 
@@ -151,24 +153,18 @@ pipeline {
         stage('Desplegar a staging') {
             when { anyOf { branch 'main'; branch 'develop' } }
             steps {
-                sh """
-                    docker rm -f tareas-staging 2>/dev/null || true
-                    docker run -d --name tareas-staging --restart unless-stopped \
-                        -p 8081:5000 ${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}
-                """
+                desplegarContenedor(
+                    nombre: 'tareas-staging',
+                    imagen: "${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}",
+                    puerto: 8081
+                )
             }
         }
 
         stage('Smoke test staging') {
             when { anyOf { branch 'main'; branch 'develop' } }
             steps {
-                timeout(time: 2, unit: 'MINUTES') {
-                    waitUntil(initialRecurrencePeriod: 3000) {
-                        script {
-                            return sh(script: 'curl -fsS http://dind:8081/health', returnStatus: true) == 0
-                        }
-                    }
-                }
+                smokeTest(url: 'http://dind:8081')
                 sh '''
                     mkdir -p reports
                     echo "1) Responde /health"
@@ -220,18 +216,12 @@ pipeline {
                     echo "$PREVIA" > reports/prod-imagen-previa.txt
                     echo "Imagen previa en producción: $PREVIA"
                 '''
-                sh """
-                    docker rm -f tareas-prod 2>/dev/null || true
-                    docker run -d --name tareas-prod --restart unless-stopped \
-                        -p 8082:5000 ${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}
-                """
-                timeout(time: 2, unit: 'MINUTES') {
-                    waitUntil(initialRecurrencePeriod: 3000) {
-                        script {
-                            return sh(script: 'curl -fsS http://dind:8082/health', returnStatus: true) == 0
-                        }
-                    }
-                }
+                desplegarContenedor(
+                    nombre: 'tareas-prod',
+                    imagen: "${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}",
+                    puerto: 8082
+                )
+                smokeTest(url: 'http://dind:8082')
             }
             post {
                 failure {
@@ -239,11 +229,7 @@ pipeline {
                     script {
                         String previa = readFile('reports/prod-imagen-previa.txt').trim()
                         if (previa && previa != 'ninguna') {
-                            sh """
-                                docker rm -f tareas-prod 2>/dev/null || true
-                                docker run -d --name tareas-prod --restart unless-stopped \
-                                    -p 8082:5000 ${previa}
-                            """
+                            desplegarContenedor(nombre: 'tareas-prod', imagen: previa, puerto: 8082)
                             echo "Rollback: se restauró la imagen ${previa}"
                             currentBuild.description = "ROLLBACK a ${previa} | ${currentBuild.description}"
                         } else {
@@ -256,6 +242,9 @@ pipeline {
     }
 
     post {
+        always {
+            notificarResultado()
+        }
         cleanup {
             cleanWs()
         }
