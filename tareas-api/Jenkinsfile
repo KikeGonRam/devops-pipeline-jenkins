@@ -1,0 +1,63 @@
+pipeline {
+    agent { label 'python' }   // se ejecuta en el agente, nunca en el controlador
+
+    options {
+        skipDefaultCheckout(true)
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+        disableConcurrentBuilds()
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    // checkout devuelve un mapa con GIT_COMMIT, GIT_BRANCH, etc.
+                    def scmVars = checkout scm
+                    env.GIT_COMMIT = scmVars.GIT_COMMIT
+                }
+                sh 'git log -1 --oneline'
+            }
+        }
+
+        stage('Info') {
+            steps {
+                echo "Build #${env.BUILD_NUMBER}"
+                echo "Commit: ${env.GIT_COMMIT}"
+                echo "Nodo: ${env.NODE_NAME}"
+                echo "Workspace: ${env.WORKSPACE}"
+            }
+        }
+
+        stage('Preparar entorno') {
+            steps {
+                sh '''
+                    python3 -m venv .venv
+                    . .venv/bin/activate
+                    pip install --quiet --upgrade pip
+                    pip install --quiet -r requirements-dev.txt
+                '''
+            }
+        }
+
+        stage('Pruebas unitarias') {
+            steps {
+                sh '''
+                    . .venv/bin/activate
+                    mkdir -p reports
+                    pytest --junitxml=reports/junit.xml
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            junit allowEmptyResults: true, testResults: 'reports/junit.xml'
+        }
+        cleanup {
+            cleanWs()
+        }
+    }
+}
