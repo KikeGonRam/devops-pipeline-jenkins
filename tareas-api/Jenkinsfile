@@ -136,6 +136,7 @@ pipeline {
         }
 
         stage('Publicar imagen') {
+            when { anyOf { branch 'main'; branch 'develop' } }
             steps {
                 sh '''
                     docker push ${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}
@@ -148,6 +149,7 @@ pipeline {
         }
 
         stage('Desplegar a staging') {
+            when { anyOf { branch 'main'; branch 'develop' } }
             steps {
                 sh """
                     docker rm -f tareas-staging 2>/dev/null || true
@@ -158,6 +160,7 @@ pipeline {
         }
 
         stage('Smoke test staging') {
+            when { anyOf { branch 'main'; branch 'develop' } }
             steps {
                 timeout(time: 2, unit: 'MINUTES') {
                     waitUntil(initialRecurrencePeriod: 3000) {

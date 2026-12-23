@@ -28,6 +28,11 @@ def create_app():
         contador["siguiente"] += 1
         return jsonify(tarea), 201
 
+    @app.get("/api/tareas/contador")
+    def resumen():
+        completadas = sum(1 for t in tareas.values() if t["completada"])
+        return jsonify(total=len(tareas), completadas=completadas)
+
     @app.get("/api/tareas/<int:tarea_id>")
     def obtener(tarea_id):
         tarea = tareas.get(tarea_id)

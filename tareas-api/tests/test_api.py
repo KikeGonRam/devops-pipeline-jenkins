@@ -45,3 +45,16 @@ def test_eliminar(client):
     client.post("/api/tareas", json={"titulo": "Borrar esto"})
     assert client.delete("/api/tareas/1").status_code == 204
     assert client.get("/api/tareas/1").status_code == 404
+
+
+def test_contador_vacio(client):
+    r = client.get("/api/tareas/contador")
+    assert r.status_code == 200
+    assert r.get_json() == {"total": 0, "completadas": 0}
+
+
+def test_contador_con_tareas(client):
+    client.post("/api/tareas", json={"titulo": "Una"})
+    client.post("/api/tareas", json={"titulo": "Dos"})
+    client.patch("/api/tareas/1/completar")
+    assert client.get("/api/tareas/contador").get_json() == {"total": 2, "completadas": 1}
