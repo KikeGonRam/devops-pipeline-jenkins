@@ -146,6 +146,51 @@ pipeline {
                 archiveArtifacts artifacts: 'reports/imagen.txt', fingerprint: true
             }
         }
+
+        stage('Desplegar a staging') {
+            steps {
+                sh """
+                    docker rm -f tareas-staging 2>/dev/null || true
+                    docker run -d --name tareas-staging --restart unless-stopped \
+                        -p 8081:5000 ${env.REGISTRY}/${env.IMAGE_NAME}:${env.IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('Smoke test staging') {
+            steps {
+                timeout(time: 2, unit: 'MINUTES') {
+                    waitUntil(initialRecurrencePeriod: 3000) {
+                        script {
+                            return sh(script: 'curl -fsS http://dind:8081/health', returnStatus: true) == 0
+                        }
+                    }
+                }
+                sh '''
+                    mkdir -p reports
+                    echo "1) Responde /health"
+                    curl -fsS http://dind:8081/health | tee reports/staging-health.json
+
+                    echo "2) Es la versión correcta"
+                    grep -q "${IMAGE_TAG}" reports/staging-health.json
+
+                    echo "3) La API crea tareas"
+                    CODIGO=$(curl -s -o /dev/null -w '%{http_code}' -X POST \\
+                        -H 'Content-Type: application/json' \\
+                        -d '{"titulo": "smoke test"}' http://dind:8081/api/tareas)
+                    test "$CODIGO" = "201"
+
+                    echo "4) Una tarea inexistente responde 404"
+                    CODIGO=$(curl -s -o /dev/null -w '%{http_code}' http://dind:8081/api/tareas/99999)
+                    test "$CODIGO" = "404"
+                '''
+            }
+            post {
+                failure {
+                    sh 'docker logs --tail 50 tareas-staging || true'
+                }
+            }
+        }
     }
 
     post {
