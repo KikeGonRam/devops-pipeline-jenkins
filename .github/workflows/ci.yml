@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: tareas-api/requirements-dev.txt
 
       - name: Instalar dependencias
-        run: pip install --only-binary :all: -r requirements-dev.txt
+        run: pip install --only-binary=:all: -r requirements-dev.txt
 
       - name: Lint (flake8)
         run: flake8 app tests
